@@ -1,0 +1,28 @@
+name: Deploy
+
+on:
+  workflow_call:
+    secrets:
+      COOLIFY_WEBHOOK:
+        required: true
+      COOLIFY_TOKEN:
+        required: true
+
+permissions: {}
+
+jobs:
+  deploy:
+    name: Deploy to Coolify
+    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Trigger deployment
+        env:
+          WEBHOOK: ${{ secrets.COOLIFY_WEBHOOK }}
+          TOKEN: ${{ secrets.COOLIFY_TOKEN }}
+        # Logs of public repos are public, so print the status and not the server's address.
+        run: |
+          curl --request POST --fail --silent --output /dev/null \
+            --write-out "HTTP %{http_code}\n" \
+            --header "Authorization: Bearer ${TOKEN:?Set the COOLIFY_TOKEN repository secret}" \
+            "${WEBHOOK:?Set the COOLIFY_WEBHOOK repository secret}"
