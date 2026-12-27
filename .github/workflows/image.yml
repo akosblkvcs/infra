@@ -3,6 +3,10 @@ name: Image
 on:
   workflow_call:
     inputs:
+      context:
+        description: Folder with the Dockerfile. Any folder but the root names the image <repo>-<folder>
+        type: string
+        default: .
       test-target:
         description: Make target that tests the built image before it is pushed; it gets the tag as IMAGE
         type: string
@@ -23,15 +27,24 @@ jobs:
 
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
-      - name: Build for testing
-        if: inputs.test-target
+      - name: Build
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
-          context: .
+          context: ${{ inputs.context }}
           load: true
           tags: local:ci
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          cache-from: type=gha,scope=${{ inputs.context }}
+          cache-to: type=gha,mode=max,scope=${{ inputs.context }}
+
+      # Base images always carry unfixed CVEs, so only fixable High and Critical fail.
+      - name: Scan
+        uses: anchore/scan-action@11983a512817154c80a9db660c1a184be7513ed6 # v7.4.3
+        with:
+          image: local:ci
+          only-fixed: true
+          severity-cutoff: high
+          output-format: table
+          cache-db: true
 
       - name: Test
         if: inputs.test-target
@@ -48,19 +61,21 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - id: meta
+        if: github.event_name != 'pull_request'
         uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
         with:
-          images: ghcr.io/${{ github.repository }}
+          images: ghcr.io/${{ github.repository }}${{ inputs.context != '.' && format('-{0}', inputs.context) || '' }}
           tags: |
             type=raw,value=latest,enable={{is_default_branch}}
             type=sha,format=long
 
-      - name: Build and push
+      # The same build from the cache, now pushed
+      - name: Push
+        if: github.event_name != 'pull_request'
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
-          context: .
-          push: ${{ github.event_name != 'pull_request' }}
+          context: ${{ inputs.context }}
+          push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          cache-from: type=gha,scope=${{ inputs.context }}
